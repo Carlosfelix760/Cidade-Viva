@@ -1,4 +1,5 @@
-import os, sqlite3, secrets, re, io
+import os, sqlite3, secrets, re, io, hmac
+from PIL import ImageOps
 from pathlib import Path
 from flask import Flask, request, session, jsonify, send_from_directory, abort
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -12,6 +13,8 @@ def db():
  c=sqlite3.connect(root/'cidade.db'); c.row_factory=sqlite3.Row; return c
 with db() as c:
  c.executescript('CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT,cpf TEXT,phone TEXT,email TEXT UNIQUE,password TEXT); CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY,user_id INTEGER,category TEXT,description TEXT,lat REAL,lon REAL,photo BLOB,created TEXT DEFAULT CURRENT_TIMESTAMP);')
+with db() as c:
+ if 'status' not in [r['name'] for r in c.execute('PRAGMA table_info(reports)')]: c.execute("ALTER TABLE reports ADD COLUMN status TEXT DEFAULT 'Recebida'")
 @app.before_request
 def protect():
  if request.method=='POST' and request.headers.get('X-CSRF')!=session.get('csrf','missing'): abort(403)
@@ -46,21 +49,40 @@ def reports():
  uid=session.get('uid');
  if not uid: abort(401)
  with db() as c:
-  if request.method=='GET': return jsonify([dict(r) for r in c.execute('SELECT id,category,description,lat,lon,created FROM reports WHERE user_id=? ORDER BY id DESC',(uid,))])
+  if request.method=='GET': return jsonify([dict(r) for r in c.execute('SELECT id,category,description,lat,lon,created,status FROM reports WHERE user_id=? ORDER BY id DESC',(uid,))])
   cat=request.form.get('category',''); desc=request.form.get('description','').strip()
   if cat not in ['Infraestrutura','Incêndio','Defesa Civil','Lixo e poluição','Iluminação','Outros'] or not 1<=len(desc)<=3000: return jsonify(error='Informe categoria e descrição.'),400
   try:
    lat=float(request.form['lat']); lon=float(request.form['lon']); assert -90<=lat<=90 and -180<=lon<=180
-   im=Image.open(request.files['photo']); im.thumbnail((1600,1600)); out=io.BytesIO(); im.convert('RGB').save(out,'JPEG',quality=85)
+   im=ImageOps.exif_transpose(Image.open(request.files['photo'])); im.thumbnail((1600,1600)); out=io.BytesIO(); im.convert('RGB').save(out,'JPEG',quality=85)
   except Exception: return jsonify(error='Foto ou localização inválida.'),400
   cur=c.execute('INSERT INTO reports(user_id,category,description,lat,lon,photo) VALUES(?,?,?,?,?,?)',(uid,cat,desc,lat,lon,out.getvalue())); return jsonify(id=cur.lastrowid)
 @app.get('/api/photo/<int:id>')
 def photo(id):
- with db() as c: r=c.execute('SELECT photo FROM reports WHERE id=? AND user_id=?',(id,session.get('uid'))).fetchone()
+ with db() as c: r=c.execute('SELECT photo FROM reports WHERE id=? AND (user_id=? OR ?=1)',(id,session.get('uid'),int(bool(session.get('admin'))))).fetchone()
  if not r: abort(404)
  return app.response_class(r['photo'],mimetype='image/jpeg',headers={'Cache-Control':'no-store'})
+@app.get('/central')
+def central(): return app.send_static_file('central.html')
+@app.post('/api/admin/login')
+def admin_login():
+ pw=os.getenv('ADMIN_PASSWORD',''); supplied=str((request.get_json() or {}).get('password',''))
+ if not pw or len(pw)<12 or not hmac.compare_digest(pw,supplied): return jsonify(error='Acesso negado ou central não configurada.'),401
+ session.clear(); session['admin']=True; session['csrf']=secrets.token_hex(24); return jsonify(ok=True)
+@app.get('/api/admin/reports')
+def admin_reports():
+ if not session.get('admin'): abort(401)
+ with db() as c: return jsonify([dict(r) for r in c.execute('SELECT r.id,r.category,r.description,r.lat,r.lon,r.created,r.status,u.name,u.phone,u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC')])
+@app.post('/api/admin/status/<int:id>')
+def admin_status(id):
+ if not session.get('admin'): abort(401)
+ status=(request.get_json() or {}).get('status')
+ if status not in ('Recebida','Em atendimento','Resolvida'): abort(400)
+ with db() as c: c.execute('UPDATE reports SET status=? WHERE id=?',(status,id))
+ return jsonify(ok=True)
+
 @app.after_request
 def headers(r):
- if request.path.startswith('/api/'): r.headers['Cache-Control']='no-store'
+ if request.path.startswith('/api/') or request.path=='/central': r.headers['Cache-Control']='no-store'
  return r
 if __name__=='__main__': app.run(host='0.0.0.0',port=int(os.getenv('PORT',8000)))
