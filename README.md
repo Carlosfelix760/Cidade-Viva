@@ -20,3 +20,6 @@ Protótipo, não integrado à prefeitura. Telefones fornecidos pelo solicitante;
 
 ## Versão 2 — central
 Configure ADMIN_PASSWORD no Render (senha privada, pelo menos 12 caracteres), mantendo SECRET_KEY. Abra /central no computador, entre e clique Ativar e testar som. Atualização a cada 4 segundos enquanto a página estiver ativa. Use outro navegador ou celular para o cidadão. O painel não envia chamadas aos órgãos oficiais. Para teste local PowerShell: $env:ADMIN_PASSWORD='uma-senha-de-teste-longa'; py app.py. O banco existente recebe uma coluna status automaticamente. Faça backup antes de atualizar. No Render gratuito, o banco e fotos podem desaparecer; para uso permanente, configure disco persistente em serviço compatível e DATA_DIR apontando para ele. Não publique dados reais sem revisão de segurança e privacidade. O CPF continua guardando apenas os últimos quatro dígitos. A imagem da Defesa Civil fornecida tem resolução baixa; não foi inventado detalhe adicional.
+
+## Versão 4.0
+Na central /central, entre com ADMIN_PASSWORD e clique em Relatório de usuários. Pesquisa por nome/e-mail, totais e impressão em PDF. CPF e senha não aparecem no relatório. Tema claro/escuro disponível nas duas telas. Render gratuito não garante persistência do SQLite após reinício; use armazenamento persistente e backup antes de atualizar.

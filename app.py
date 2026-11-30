@@ -73,6 +73,11 @@ def admin_login():
 def admin_reports():
  if not session.get('admin'): abort(401)
  with db() as c: return jsonify([dict(r) for r in c.execute('SELECT r.id,r.category,r.description,r.lat,r.lon,r.created,r.status,u.name,u.phone,u.email FROM reports r JOIN users u ON u.id=r.user_id ORDER BY r.id DESC')])
+@app.get('/api/admin/users')
+def admin_users():
+ if not session.get('admin'): abort(401)
+ with db() as c:
+  return jsonify([dict(r) for r in c.execute("SELECT u.id,u.name,u.email,COUNT(r.id) AS total,SUM(CASE WHEN r.status='Resolvida' THEN 1 ELSE 0 END) AS resolved FROM users u LEFT JOIN reports r ON r.user_id=u.id GROUP BY u.id ORDER BY u.id DESC")])
 @app.post('/api/admin/status/<int:id>')
 def admin_status(id):
  if not session.get('admin'): abort(401)
